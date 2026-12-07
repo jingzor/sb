@@ -31,7 +31,7 @@ async function downloadBinaries() {
     
     if (!fs.existsSync(singBoxBin)) {
         console.log(`Downloading sing-box for Linux ${arch}...`);
-        const url = `https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-${arch}-musl.tar.gz`;
+        const url = `https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-linux-${arch}-musl.tar.gz`;
         const tarPath = path.join(NPM_DIR, 'sing-box.tar.gz');
         
         const res = await axios({ method: 'get', url, responseType: 'stream' });
@@ -43,7 +43,7 @@ async function downloadBinaries() {
         });
 
         await new Promise((resolve, reject) => {
-            const tar = spawn('tar', ['-xzf', tarPath, '-C', NPM_DIR, '--strip-components=1', `sing-box-1.14.4-linux-${arch}-musl/sing-box`]);
+            const tar = spawn('tar', ['-xzf', tarPath, '-C', NPM_DIR, '--strip-components=1', `sing-box-1.14.7-linux-${arch}-musl/sing-box`]);
             tar.on('close', (code) => code === 0 ? resolve() : reject(new Error(`Tar failed code ${code}`)));
         });
         
