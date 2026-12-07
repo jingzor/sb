@@ -11,7 +11,6 @@ if (!fs.existsSync(NPM_DIR)) fs.mkdirSync(NPM_DIR, { recursive: true });
 
 const STATE_FILE = path.join(NPM_DIR, 'state.json');
 const CONFIG_FILE = path.join(NPM_DIR, 'config.json');
-const ARGO_LOG = path.join(NPM_DIR, 'argo.log');
 const LINKS_FILE = path.join(NPM_DIR, 'links.txt');
 
 // 状态管理（持久化密码、UUID、WS_PATH）
@@ -28,12 +27,12 @@ fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 async function downloadBinaries() {
     const arch = os.arch() === 'arm64' ? 'arm64' : 'amd64';
     const singBoxBin = path.join(NPM_DIR, 'sing-box');
-    
+
     if (!fs.existsSync(singBoxBin)) {
         console.log(`Downloading sing-box for Linux ${arch}...`);
         const url = `https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-linux-${arch}-musl.tar.gz`;
         const tarPath = path.join(NPM_DIR, 'sing-box.tar.gz');
-        
+
         const res = await axios({ method: 'get', url, responseType: 'stream' });
         await new Promise((resolve, reject) => {
             const writer = fs.createWriteStream(tarPath);
@@ -46,7 +45,7 @@ async function downloadBinaries() {
             const tar = spawn('tar', ['-xzf', tarPath, '-C', NPM_DIR, '--strip-components=1', `sing-box-1.14.7-linux-${arch}-musl/sing-box`]);
             tar.on('close', (code) => code === 0 ? resolve() : reject(new Error(`Tar failed code ${code}`)));
         });
-        
+
         fs.unlinkSync(tarPath);
         fs.chmodSync(singBoxBin, '755');
     }
@@ -181,14 +180,16 @@ async function main() {
     const sbProcess = spawn(path.join(NPM_DIR, 'sing-box'), ['run', '-c', CONFIG_FILE], { stdio: 'inherit' });
     sbProcess.on('error', (err) => console.error('sing-box error:', err));
 
-    // 启动 cloudflared
-    if (fs.existsSync(ARGO_LOG)) fs.writeFileSync(ARGO_LOG, '');
+    // 启动 cloudflared（仅在内存中解析输出，不落盘日志）
     const argoToken = process.env.ARGO_TOKEN;
     const argoDomain = process.env.ARGO_DOMAIN;
-    const argoArgs = argoToken ? ['tunnel', '--no-autoupdate', 'run', '--token', argoToken] : ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${argoPort}`];
+    const argoArgs = argoToken
+        ? ['tunnel', '--no-autoupdate', 'run', '--token', argoToken]
+        : ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${argoPort}`];
 
-    const argoOutFd = fs.openSync(ARGO_LOG, 'a');
-    const argoProcess = spawn(path.join(NPM_DIR, 'cloudflared'), argoArgs, { stdio: ['ignore', argoOutFd, argoOutFd] });
+    const argoProcess = spawn(path.join(NPM_DIR, 'cloudflared'), argoArgs, {
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
     argoProcess.on('error', (err) => console.error('cloudflared error:', err));
 
     // 初始写入已有直连链接
@@ -201,20 +202,29 @@ async function main() {
         saveAndPrintLinks(links);
     } else if (!argoToken) {
         console.log('Waiting for Cloudflare temporary tunnel URL...');
-        const timer = setInterval(() => {
-            if (fs.existsSync(ARGO_LOG)) {
-                const logs = fs.readFileSync(ARGO_LOG, 'utf8');
-                const match = logs.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
-                if (match) {
-                    clearInterval(timer);
-                    const host = new URL(match[0]).hostname;
-                    console.log(`[Temporary Tunnel URL]: ${match[0]}`);
-                    const vlessLink = `vless://${state.uuid}@${host}:443?encryption=none&security=tls&type=ws&host=${host}&path=${encodeURIComponent(state.wsPath)}#VLESS-WS-Argo`;
-                    links.push(vlessLink);
-                    saveAndPrintLinks(links);
-                }
+        let foundTunnel = false;
+        let outputBuffer = '';
+
+        const onArgoOutput = (chunk) => {
+            if (foundTunnel) return;
+            outputBuffer += chunk.toString('utf8');
+            const match = outputBuffer.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+            if (match) {
+                foundTunnel = true;
+                outputBuffer = '';
+                argoProcess.stdout.off('data', onArgoOutput);
+                argoProcess.stderr.off('data', onArgoOutput);
+
+                const host = new URL(match[0]).hostname;
+                console.log(`[Temporary Tunnel URL]: ${match[0]}`);
+                const vlessLink = `vless://${state.uuid}@${host}:443?encryption=none&security=tls&type=ws&host=${host}&path=${encodeURIComponent(state.wsPath)}#VLESS-WS-Argo`;
+                links.push(vlessLink);
+                saveAndPrintLinks(links);
             }
-        }, 2000);
+        };
+
+        argoProcess.stdout.on('data', onArgoOutput);
+        argoProcess.stderr.on('data', onArgoOutput);
     }
 }
 
