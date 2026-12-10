@@ -11,7 +11,7 @@ const { spawn, execFileSync } = require('child_process');
 const { Readable } = require('stream');
 const selfsigned = require('selfsigned');
 
-const SB_VER = '1.14.7';
+const SB_VER = '1.14.8';
 const DIR = path.join(__dirname, '.npm');
 const SB = path.join(DIR, 'sing-box');
 const CF = path.join(DIR, 'cloudflared');
