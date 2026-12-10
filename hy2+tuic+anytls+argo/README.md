@@ -8,7 +8,7 @@ fetch 流式下载 https://github.com/SagerNet/sing-box/releases/download/v1.14.
 
 部署hysteria2或tuic节点，端口默认都是0，HY2_PORT填写了端口就启用hysteria2节点，TUIC_PORT填写了端口就启用tuic节点，两个都填写的话不能同一个端口，共用密码(用户填写或随机生成)，uuid随机生成
 
-selfsigned 库自签证书，计算证书sha-256，节点带上SHA-256
+selfsigned 库自签证书，计算证书sha-256，节点带上SHA-256，适配v2rayN
 
 index.js同目录下创建.npm文件夹，二进制、节点链接等文件统一放进去，
 
